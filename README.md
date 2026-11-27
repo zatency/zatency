@@ -33,36 +33,53 @@ Engineered for **single-tenant private VPCs (AWS, Microsoft Azure, Google Cloud)
 
 Every repository in the **Zatency Platform** is a decoupled microservice communicating over **OpenAI-compatible REST/JSON, HTTP/2, gRPC Protobuf, and Prometheus OpenMetrics**, allowing enterprises to adopt individual modules or deploy the full 9-service mesh together:
 
-```text
-  [1. INGESTION & KNOWLEDGE PLANE]
-  Operational DBs & Lakehouses (MongoDB / PostgreSQL / Databricks / Kafka)
-       │  (Change Streams / CDC Mutations)
-       ▼
-  ┌──────────────────┐   POST /v1/ingest    ┌──────────────────┐
-  │  zatency-stream  │ ───────────────────► │  zatency-graph   │
-  │  (Port 8083)     │   (Chunks + RBAC)    │  (Port 8081)     │
-  └──────────────────┘                      └────────┬─────────┘
-                                                     │ Grounded Citations (POST /v1/retrieve)
-  [2. AGENTIC ORCHESTRATION PLANE]                   ▼
-  ┌────────────────────────────────────────────────────────────┐
-  │  zatency-flow (Port 8082) • Bounded FSM + HITL + Saga      │
-  └──────────────────────────┬─────────────────────────────────┘
-                             │ OpenAI-Compatible Inference (POST /v1/chat/completions)
-  [3. SECURITY, CACHING & EDGE INFERENCE PLANE]                ▼
-  ┌──────────────────┐   Cache Miss         ┌──────────────────┐   Upstream / Edge
-  │  zatency-cache   │ ───────────────────► │  zatency-shield  │ ─────────┬──────────┐
-  │  (Port 8084)     │   (<4ms HIT bypass)  │  (Port 8080)     │          │          │
-  └──────────────────┘                      └────────┬─────────┘          ▼          ▼
-                                                     │           ┌──────────────┐ ┌──────────────┐
-                                                     │           │ zatency-edge │ │ zatency-forge│
-                                                     │           │ (Port 8787)  │ │ (Port 8087)  │
-                                                     │           │ Workers AI   │ │ QLoRA / vLLM │
-                                                     │           └──────────────┘ └──────┬───────┘
-  [4. GOVERNANCE, EVALS & AUDIT PLANE]               │                                   │
-  ┌──────────────────┐   Seals Decision Traces       │           ┌──────────────┐        │
-  │  zatency-ledger  │ ◄─────────────────────────────┘           │ zatency-eval │ ◄──────┘
-  │  (Port 8085)     │   POST /v1/events (SHA-256 WORM)          │ (Port 8086)  │  CI/CD Gate
-  └──────────────────┘                                           └──────────────┘
+```mermaid
+flowchart TB
+    %% Google-Enterprise Color Palette (High contrast in Light & Dark Mode)
+    classDef source fill:#F8FAFC,stroke:#64748B,stroke-width:1.5px,color:#0F172A
+    classDef plane1 fill:#EFF6FF,stroke:#2563EB,stroke-width:1.5px,color:#1E3A8A
+    classDef plane2 fill:#F0FDF4,stroke:#16A34A,stroke-width:1.5px,color:#14532D
+    classDef plane3 fill:#FFF7ED,stroke:#EA580C,stroke-width:1.5px,color:#7C2D12
+    classDef plane4 fill:#F5F3FF,stroke:#7C3AED,stroke-width:1.5px,color:#4C1D95
+
+    DB[("Operational DBs & Lakehouses<br/>MongoDB • PostgreSQL • Databricks • Kafka")]:::source
+
+    subgraph P1 ["1. INGESTION & KNOWLEDGE PLANE"]
+        direction LR
+        STREAM["<b>zatency-stream</b> (:8083)<br/>Real-Time CDC & DLQ"]:::plane1
+        GRAPH["<b>zatency-graph</b> (:8081)<br/>Permission-Aware Graph RAG"]:::plane1
+        STREAM -->|"POST /v1/ingest<br/>(Chunks + RBAC)"| GRAPH
+    end
+
+    subgraph P2 ["2. AGENTIC ORCHESTRATION PLANE"]
+        direction LR
+        FLOW["<b>zatency-flow</b> (:8082)<br/>Deterministic FSM • Bounded Cycles • HITL • Saga"]:::plane2
+    end
+
+    subgraph P3 ["3. SECURITY, CACHING & EDGE INFERENCE PLANE"]
+        direction LR
+        CACHE["<b>zatency-cache</b> (:8084)<br/>Semantic Cache (&lt;4ms HIT)"]:::plane3
+        SHIELD["<b>zatency-shield</b> (:8080)<br/>Zero-Trust Rust AI Gateway"]:::plane3
+        EDGE["<b>zatency-edge</b> (:8787)<br/>Cloudflare Workers AI"]:::plane3
+        FORGE["<b>zatency-forge</b> (:8087)<br/>QLoRA • FP8/AWQ • vLLM"]:::plane3
+
+        CACHE -->|"Cache Miss"| SHIELD
+        SHIELD -->|"Edge Route"| EDGE
+        SHIELD -->|"Domain SLM"| FORGE
+    end
+
+    subgraph P4 ["4. GOVERNANCE, EVALS & AUDIT PLANE"]
+        direction LR
+        LEDGER["<b>zatency-ledger</b> (:8085)<br/>SHA-256 WORM Audit Vault"]:::plane4
+        EVAL["<b>zatency-eval</b> (:8086)<br/>CI/CD Hallucination & Red-Team Gate"]:::plane4
+    end
+
+    %% Cross-Plane Integration Flows
+    DB -->|"Change Streams / CDC"| STREAM
+    FLOW <-->|"POST /v1/retrieve<br/>(RBAC Citations)"| GRAPH
+    FLOW -->|"POST /v1/chat/completions"| CACHE
+    SHIELD -->|"POST /v1/events<br/>(Decision Receipts)"| LEDGER
+    FORGE -->|"STAGING → PROD<br/>Release Gate"| EVAL
 ```
 
 ### Inter-Service Integration Contracts
